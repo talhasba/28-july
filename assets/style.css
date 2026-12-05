@@ -183,6 +183,11 @@ h1 { font-size: clamp(3.4rem, 9vw, 6.2rem); font-weight: 800; letter-spacing: -.
 .col-side { display: flex; flex-direction: column; gap: 18px; padding-top: 24px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); transition: background-color 3s, border-color 3s; }
 .cal-title { margin-bottom: 12px; }
+.cal-card { scroll-margin: 24px; }
+.cal-card.flash { animation: flash 1.4s ease-out; }
+@keyframes flash { 0%, 30% { box-shadow: 0 0 0 4px var(--red), var(--shadow); } 100% { box-shadow: 0 0 0 0 transparent, var(--shadow); } }
+.toast.nudge { animation: nudge .35s ease; }
+@keyframes nudge { 30% { transform: translateX(-5px); } 60% { transform: translateX(4px); } }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; font-size: .85rem; font-variant-numeric: tabular-nums; }
 .cal-grid .h { font-size: .7rem; font-weight: 700; color: var(--ink-soft); text-transform: uppercase; padding-bottom: 4px; }
 .cal-grid .d { padding: 6px 0; border-radius: 8px; }

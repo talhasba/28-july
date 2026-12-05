@@ -348,13 +348,26 @@
   const toasts = document.createElement('div');
   toasts.className = 'toasts'; toasts.setAttribute('aria-live', 'polite');
   document.body.append(toasts);
+  const live = new Map(); // text -> toast, so the same message never stacks
   function toast(text, icon, ms) {
-    const t = document.createElement('div');
-    t.className = 'toast';
-    t.innerHTML = `<i>${icon || '🎈'}</i><span></span>`;
-    t.lastChild.textContent = text;
-    toasts.append(t);
-    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 450); }, ms || 5200);
+    const hide = (t) => { clearTimeout(t._timer); live.delete(t._text); t.classList.add('out'); setTimeout(() => t.remove(), 450); };
+    let t = live.get(text);
+    if (t) {
+      // already showing: give it a nudge and keep it up a little longer
+      t.classList.remove('nudge'); void t.offsetWidth; t.classList.add('nudge');
+    } else {
+      t = document.createElement('div');
+      t.className = 'toast';
+      t.innerHTML = `<i>${icon || '🎈'}</i><span></span>`;
+      t.lastChild.textContent = text;
+      t._text = text;
+      live.set(text, t);
+      toasts.append(t);
+      const shown = [...live.values()];
+      if (shown.length > 3) hide(shown[0]);
+    }
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => hide(t), ms || 5200);
   }
   const MILESTONES = {
     2: ['Mira from Lisbon just left a birthday wish.', '💬'],
@@ -464,7 +477,7 @@
   const GO = {
     prev: () => (L >= 5 ? 'same' : L >= 3 ? '27 July isn’t taking visitors today.' : SOON),
     next: () => (L >= 5 ? 'same' : L >= 3 ? '29 July is too nervous to come out.' : SOON),
-    calendar: () => (L >= 6 ? 'same' : 'The full calendar is being rebuilt. Back soon!'),
+    calendar: () => 'calendar',
     random: () => (L >= 3 ? 'random' : 'Random day is having a little rest. Try again later.'),
     month: () => (L >= 10 ? 'There is only 28 July.' : L >= 5 ? 'Every month is July now. It’s simpler.' : 'Month pages are being updated. Back soon!'),
     about: () => (L === 14 ? 'Shh. Nobody’s here. Go back to the top.' : L >= 9 ? 'We’re the other 364 days. We made this for you.' : L >= 6 ? 'Dayfile is an almanac about one day. We’re very focused.' : 'Dayfile is a small independent almanac. Thanks for reading!'),
@@ -478,6 +491,13 @@
     if (r === 'top') return goTop();
     if (r === 'same') { goTop(); toast(L >= 8 ? 'There’s nowhere else to go.' : 'You’re already on 28 July.', '📅'); return; }
     if (r === 'random') { goTop(); toast('🎲 Rolling… 28 July!', '🎲'); return; }
+    if (r === 'calendar') {
+      calCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      calCard.classList.remove('flash'); void calCard.offsetWidth; calCard.classList.add('flash');
+      const say = L === 14 ? 'Shh. They’re not in there.' : L >= 12 ? 'The calendar is empty. Check behind you.' : L >= 8 ? 'This is the whole calendar now.' : L >= 6 ? 'It’s mostly 28 July. We’re working on it.' : '';
+      if (say) toast(say, '📅');
+      return;
+    }
     toast(r, a.dataset.go === 'about' ? '📖' : '🛠️');
   });
 
