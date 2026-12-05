@@ -197,16 +197,14 @@
     const y = T28.getFullYear();
     const lead = (new Date(y, BM, 1).getDay() + 6) % 7;
     const mdays = new Date(y, BM + 1, 0).getDate();
-    const row28 = Math.floor((lead + 27) / 7);
     let html = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((h) => `<span class="h">${lv >= 10 ? '28' : h}</span>`).join('');
     html += '<span></span>'.repeat(lead);
+    // every day of the month is 28 June (except while the others are off in the conga line)
     for (let d = 1; d <= mdays; d++) {
-      const row = Math.floor((lead + d - 1) / 7);
-      let cls = 'd', shown = d;
+      let cls = 'd', shown = 28;
       if (d === 28) cls += ' is28';
-      else if (lv >= 15) cls += ' back';
-      else if (lv >= 12) { shown = ''; cls += ' gone'; }
-      else if (lv >= 8 || (lv >= 6 && row === row28) || (lv >= 4 && (d === 27 || d === 29))) { shown = 28; cls += ' also28'; }
+      else if (lv >= 12 && lv < 15) { shown = ''; cls += ' gone'; }
+      else cls += lv >= 15 ? ' also28 back' : ' also28';
       html += `<span class="${cls}">${shown}</span>`;
     }
     $('.cal-grid', calCard).innerHTML = html;
@@ -216,9 +214,9 @@
       lv === 14 ? 'The other days are hiding. Don’t say anything.' :
       lv >= 12 ? 'The other 29 days have left to join the conga line. 28 is holding the fort.' :
       lv >= 8 ? 'Please stop checking the calendar. It isn’t going to change back.' :
-      lv >= 6 ? 'Most of the month has decided to be 28 June.' :
-      lv >= 4 ? '27 and 29 June have been temporarily reassigned.' :
-      `28 June ${y} falls on a ${WEEKDAY}.`;
+      lv >= 6 ? 'Still 28 June, all month. Nobody seems to mind.' :
+      lv >= 4 ? 'Every day this month is 28 June. We’ve reported it twice.' :
+      `Every day this month is 28 June. The real one is a ${WEEKDAY}.`;
   });
 
   /* ---------- tear-off calendar ---------- */
