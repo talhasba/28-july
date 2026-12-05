@@ -480,7 +480,7 @@
     calendar: () => 'calendar',
     random: () => (L >= 3 ? 'random' : 'Random day is having a little rest. Try again later.'),
     month: () => (L >= 10 ? 'There is only 28 June.' : L >= 5 ? 'Every month is June now. It’s simpler.' : 'Month pages are being updated. Back soon!'),
-    about: () => (L === 14 ? 'Shh. Nobody’s here. Go back to the top.' : L >= 9 ? 'We’re the other 364 days. We made this for you.' : L >= 6 ? 'Dayfile is an almanac about one day. We’re very focused.' : 'Dayfile is a small independent almanac. Thanks for reading!'),
+    about: () => 'about',
     home: () => 'top',
   };
   document.addEventListener('click', (e) => {
@@ -492,7 +492,8 @@
     if (r === 'same') { goTop(); toast(L >= 8 ? 'There’s nowhere else to go.' : 'You’re already on 28 June.', '📅'); return; }
     if (r === 'random') { goTop(); toast('🎲 Rolling… 28 June!', '🎲'); return; }
     if (r === 'calendar') { openCalendar(a); return; }
-    toast(r, a.dataset.go === 'about' ? '📖' : '🛠️');
+    if (r === 'about') { openAbout(a); return; }
+    toast(r, '🛠️');
   });
 
   /* ---------- the full calendar: a whole year, and every day is 28 June ---------- */
@@ -551,6 +552,127 @@
     $('.calmodal-x', calModal).focus();
   }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && calModal) closeCalendar(); });
+
+  /* ---------- the About page: a perfectly normal company page, staffed by the other days ---------- */
+  let aboutModal = null, aboutOpener = null;
+  const WHO = () => esc(NAME || 'you');
+  // [face, name, job, the normal blurb, what they say at the party]
+  const TEAM = [
+    ['🗓️', '1 January', 'Founder', 'Started Dayfile to cover all 366 days. Has not been seen since we narrowed it down.', 'Came back for this. Says it was always the plan.'],
+    ['😤', '27 June', 'Head of Jealousy', 'Lives next door to 28 June. Has filed 14 complaints this year.', 'Got over it. Brought a card. Signed it “from 27 June (the day before)”.'],
+    ['😰', '29 June', 'Intern', 'Very nervous. Turns up the day after everything important.', 'Turned up a day early for once. Very proud of this.'],
+    ['🌙', '31 December', 'Night shift', 'Stays up late. Insists every year ends with them.', 'Brought the fireworks. Was told to wait.'],
+    ['🐸', '29 February', 'Part-time', 'Comes in once every four years. Still on probation.', 'Made it. Took four years to get here.'],
+    ['🥧', '14 March', 'Legal', 'Pi Day. Currently suing Tau Day (also 28 June) over a circle.', 'Dropped the lawsuit. Brought pie. A circle, obviously.'],
+    ['☕', WEEKDAY, 'Relationship manager', `28 June is a ${WEEKDAY} this year and ${WEEKDAY} won’t stop bringing it up.`, `Still bringing it up. It’s fine. It’s their year.`],
+    ['🎂', 'The cake', 'Chief Morale Officer', 'Has not been eaten yet. Is aware of this.', 'Ready. Candles in. Please blow.'],
+  ];
+  function aboutHTML() {
+    const y = T28.getFullYear(), who = WHO();
+    const party = L >= 15, shh = L === 14, away = L >= 12 && L < 14, insider = L >= 9;
+
+    const eyebrow = party ? 'About you' : shh ? 'About' : insider ? 'About us (the other 364 days)' : 'About';
+    const title = party ? 'Surprise. It was us.' : shh ? 'There’s nobody here' : insider ? 'About us' : 'About Dayfile';
+    const intro =
+      party ? `Fine, it was us. All 364 of us, plus the cake. We built an entire almanac, with facts and footnotes and a calendar, just so we could say it properly: happy birthday, ${who}.` :
+      shh ? 'Shh. Close this and go back to the top. Don’t look behind the sofa. Or the curtains. Or the other sofa.' :
+      away ? 'Most of the staff are out of the office at the moment, in a conga line, directly behind your cursor. 28 June is minding the website. Please don’t make any sudden movements.' :
+      insider ? `Here’s the truth: Dayfile is run by the other 364 days of the year. This year we all agreed to give our pages to 28 June, because someone born on it deserved a whole website. (Hi, ${who}.)` :
+      L >= 5 ? 'Dayfile is an almanac about one day. We used to cover others. We don’t talk about it.' :
+      'Dayfile is a small independent almanac. We started in 2009 with a simple goal: one carefully researched page for every day of the year. We are proud to say we have finished one of them.';
+
+    const bars = party
+      ? [['28 June', 100, 'all of it'], ['Party', 100, 'in progress'], ['Cake', 100, 'uneaten'], ['Everyone else', 100, 'here']]
+      : [['28 June', L >= 8 ? 128 : 100, L >= 8 ? 'we went over' : 'complete'],
+         ['27 June', L >= 5 ? 0 : 0.3, L >= 5 ? 'removed after complaints' : 'mentioned once, by accident'],
+         ['29 June', 0, L >= 6 ? 'hiding' : 'next year, maybe'],
+         ['The other 362', 0, insider ? 'busy with something' : 'coming soon']];
+    const cover = bars.map(([n, v, note]) => `<div class="ab-bar"><span class="ab-bn">${esc(n)}</span>` +
+      `<span class="ab-track"><i style="width:${Math.min(100, Math.max(v, v ? 2 : 0))}%"${v > 100 ? ' class="over"' : ''}></i></span>` +
+      `<span class="ab-bv">${v}%</span><span class="ab-note">${note}</span></div>`).join('');
+
+    const history = [
+      ['2009', 'Founded to cover all 366 days.'],
+      ['2012', 'Narrowed down to “the good ones”.'],
+      ['2016', 'Narrowed down to “the really good ones”.'],
+      ['2019', 'Narrowed down to one. Nobody complained except 27 June.'],
+      [String(y - 1), L >= 6 ? 'Somebody suggested a website for one person. Everybody said yes at once.' : 'Redesigned the website. Kept the one day.'],
+      ['Now', party ? 'Surprise!' : insider ? `You’re here, ${who}. Act natural.` : 'You’re reading it. Thank you.'],
+    ].map(([t, d]) => `<li><b>${t}</b><span>${d}</span></li>`).join('');
+
+    const values = ['Accuracy.', 'Accuracy about 28 June.', 'Cake.'];
+    if (L >= 7) values.push(party ? 'Okay, you can mention the surprise now.' : 'Never mention the surprise.');
+    if (L >= 10 && !party) values.push('Seriously. Don’t mention it.');
+
+    const status = party ? '' : shh ? '' : away ? 'Out of office (conga line)' : insider ? 'Planning something 🤫' : L >= 6 ? 'Currently: 28 June' : '';
+    const team = TEAM.map(([face, name, job, blurb, party28], i) => {
+      const cake = i === TEAM.length - 1;
+      if (shh) return `<div class="ab-person hidden"><span class="ab-face">🫣</span><b>—</b><small>Not here</small><p>Definitely not behind the sofa.</p></div>`;
+      const gone = away && !cake;
+      return `<div class="ab-person${gone ? ' gone' : ''}${!party && !gone && name === '29 June' && L >= 5 ? ' shy' : ''}">` +
+        `<span class="ab-face">${party ? (cake ? '🎂' : '🥳') : gone ? '💃' : face}</span><b>${esc(name)}</b><small>${esc(job)}</small>` +
+        `<p>${party ? party28 : gone ? 'Back after the party.' : blurb}</p>${status && !cake ? `<em>${status}</em>` : ''}</div>`;
+    }).join('');
+
+    const faq = [
+      ['Why only 28 June?', party ? `Because it’s ${who}’s birthday. That was always the answer.` : L >= 8 ? 'You know why.' : 'We get this a lot. Next question.'],
+      ['Can you add my birthday?', party ? 'Next year. Probably. Ask 27 June, they’ve been waiting.' : 'Is it 28 June? Then it’s already here.'],
+      ['Is this site haunted?', party ? 'No, it’s a surprise party. Very different.' : L >= 12 ? 'Define “haunted”.' : L >= 6 ? 'No. (Please stop scrolling so fast. It frightens the days.)' : 'No.'],
+      ['Who is this website for?', insider ? `${esc(NAME || 'You')}. It was always for ${who}.` : 'Everyone who loves dates!'],
+      ['Why does the calendar only have one day in it?', L >= 10 ? 'There is only 28 June.' : 'We’re looking into it.'],
+    ].map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('');
+
+    const join = party ? 'Join the party' : insider ? 'Join the team' : 'Careers';
+    return `<div class="calmodal-card about-card">
+      <div class="calmodal-head"><div><p class="eyebrow">${eyebrow}</p><h2>${title}</h2></div><button class="calmodal-x" type="button" aria-label="Close">×</button></div>
+      <p class="ab-intro">${intro}</p>
+      <div class="ab-cols">
+        <section><h3>What we cover</h3><div class="ab-bars">${cover}</div></section>
+        <section><h3>Our history</h3><ol class="ab-hist">${history}</ol></section>
+      </div>
+      <section><h3>Our values</h3><ol class="ab-values">${values.map((v) => `<li>${v}</li>`).join('')}</ol></section>
+      <section><h3>${shh ? 'The team (nobody)' : party ? 'Everyone' : 'Meet the team'}</h3><div class="ab-team">${team}</div></section>
+      <section><h3>Questions</h3><div class="ab-faq">${faq}</div></section>
+      <section class="ab-press">
+        <blockquote>“Remarkably focused.”<cite>The 29 June Gazette, reluctantly</cite></blockquote>
+        <blockquote>“★★★★★”<cite>28 June</cite></blockquote>
+        <blockquote>${L >= 9 ? '“We all helped.”' : '“Fine, I suppose.”'}<cite>${L >= 9 ? 'The other 364 days' : '27 June'}</cite></blockquote>
+      </section>
+      <div class="ab-foot"><button class="btn ab-join" type="button">${join}</button><span class="small ab-reply" aria-live="polite"></span></div>
+      <p class="small ab-fine">Write to us on the 28th of any June. We reply within a year. This page was last updated on 28 June, every day.</p>
+    </div>`;
+  }
+  function closeAbout() {
+    if (!aboutModal) return;
+    aboutModal.remove(); aboutModal = null;
+    if (aboutOpener) aboutOpener.focus();
+  }
+  function openAbout(opener) {
+    if (aboutModal) return;
+    aboutOpener = opener || null;
+    aboutModal = document.createElement('div');
+    aboutModal.className = 'calmodal about';
+    aboutModal.setAttribute('role', 'dialog'); aboutModal.setAttribute('aria-modal', 'true'); aboutModal.setAttribute('aria-label', 'About Dayfile');
+    aboutModal.innerHTML = aboutHTML();
+    document.body.append(aboutModal);
+    $('.calmodal-x', aboutModal).onclick = closeAbout;
+    aboutModal.addEventListener('click', (e) => { if (e.target === aboutModal) closeAbout(); });
+    if (L === 14) snd('shh');
+    // the intern can't be looked at directly
+    $$('.ab-person.shy', aboutModal).forEach((p) => {
+      const f = $('.ab-face', p);
+      p.addEventListener('mouseenter', () => { f.textContent = '🙈'; });
+      p.addEventListener('mouseleave', () => { f.textContent = '😰'; });
+    });
+    const replies = L >= 15 ? ['You’re already the guest of honour.', 'There’s cake at the top of the page.', 'Go on, blow the candles out.']
+      : L === 14 ? ['Shh!', 'SHH.', 'Go back to the top. Please.']
+      : L >= 9 ? ['Applications are closed. We’re busy. With a thing.', 'Don’t ask what the thing is.', 'It’s not a party. Who said party?']
+      : ['We’re only hiring people born on 28 June.', 'Were you born on 28 June? Then you’re overqualified.', 'Thanks! We’ll get back to you on 28 June.'];
+    let n = 0;
+    $('.ab-join', aboutModal).onclick = () => { $('.ab-reply', aboutModal).textContent = replies[n++ % replies.length]; snd('tick'); };
+    $('.calmodal-x', aboutModal).focus();
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && aboutModal) closeAbout(); });
 
   /* ---------- search ---------- */
   const search = $('.search');
