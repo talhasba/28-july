@@ -1,0 +1,855 @@
+/* Dayfile — the engine.
+ *
+ * A score is kept in localStorage. Time on the page, scrolling and clicking
+ * raise it; score -> level 0..15. Level 15 is the cake.
+ *
+ * Markup hooks:
+ *   data-v{N}="..."   replace the element's HTML once level >= N
+ *   data-p{N}="..."   replace an input's placeholder once level >= N
+ *   data-min="N"      hidden until level >= N
+ *   data-max="N"      hidden once level > N
+ * Changes are only made while an element is OFF screen, so nothing is ever
+ * seen changing. It's just different when you scroll back.
+ *
+ * Debug:  ?level=7   jump to a level (sticks for this tab; ?level=off to undo)
+ *         ?reset     start over
+ *         ?for=Name  use this name instead of the one in config.js
+ */
+(function () {
+  'use strict';
+
+  /* ---------- config ---------- */
+  const C = Object.assign({ name: '', from: '', candles: 28, pace: 1, message: [] }, window.BIRTHDAY || {});
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('for')) C.name = qs.get('for').slice(0, 40);
+  const NAME = String(C.name || '').trim();
+  const FROM = String(C.from || '').trim();
+  const MAXL = 15;
+  const CAKE = 15;
+  const STEP = 1.75 / Math.max(0.1, +C.pace || 1);
+
+  const root = document.documentElement;
+  const $ = (s, el) => (el || document).querySelector(s);
+  const $$ = (s, el) => [...(el || document).querySelectorAll(s)];
+  const fmt = (n) => Math.max(0, Math.round(n)).toLocaleString('en-GB');
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const snd = (fn, ...a) => { const s = window.DaySound; if (s && typeof s[fn] === 'function') return s[fn](...a); };
+
+  /* ---------- state ---------- */
+  const KEY = 'dayfile.v1';
+  const FK = 'dayfile.force';
+  const fresh = (rounds) => ({ score: 0, rounds: rounds || 0, cookie: null, wishes: [], seen: {} });
+  const ss = {
+    get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* ignore */ } },
+    del(k) { try { sessionStorage.removeItem(k); } catch (e) { /* ignore */ } },
+  };
+  let S;
+  try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { S = fresh(); }
+  if (qs.has('reset')) { S = fresh(); ss.del(FK); }
+  if (qs.has('level')) {
+    const v = qs.get('level');
+    if (v === 'off' || v === '') ss.del(FK); else ss.set(FK, String(Math.max(0, Math.min(MAXL, parseInt(v, 10) || 0))));
+  }
+  const forcedRaw = ss.get(FK);
+  const forced = forcedRaw === null ? null : +forcedRaw;
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* private mode */ } };
+  const once = (k) => { if (S.seen[k]) return false; S.seen[k] = 1; save(); return true; };
+
+  S.score += 0.5; // every visit counts a little
+  const computeLevel = () => (forced !== null ? forced : Math.min(MAXL, Math.floor(S.score / STEP)));
+  let L = computeLevel();
+  root.dataset.level = L;
+  if (S.rounds > 0) root.classList.add('after');
+
+  /* ---------- dates ---------- */
+  const today = new Date();
+  const isBirthday = today.getMonth() === 6 && today.getDate() === 28;
+  function next28() {
+    const n = new Date();
+    let d = new Date(n.getFullYear(), 6, 28);
+    if (n.getMonth() === 6 && n.getDate() === 28) return d;
+    if (n >= d) d = new Date(n.getFullYear() + 1, 6, 28);
+    return d;
+  }
+  const T28 = next28();
+  const WEEKDAY = T28.toLocaleDateString('en-GB', { weekday: 'long' });
+  const LONG28 = T28.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const TODAY = today.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+  /* ---------- tokens ---------- */
+  function fill(scope) {
+    $$('.nm', scope).forEach((e) => { e.textContent = NAME || 'you'; });
+    $$('.nm-cap', scope).forEach((e) => { e.textContent = NAME || 'You'; });
+    $$('.nm-comma', scope).forEach((e) => { e.textContent = NAME ? ', ' + NAME : ''; });
+    $$('.today', scope).forEach((e) => { e.textContent = TODAY; });
+    $$('.curyr', scope).forEach((e) => { e.textContent = today.getFullYear(); });
+  }
+  fill(document);
+
+  /* ---------- variant engine ---------- */
+  const items = [];
+  function reg(el, apply) { items.push({ el, apply, at: -1 }); }
+
+  function rectOf(el) {
+    let e = el;
+    for (let i = 0; i < 30 && e && e !== document.body; i++) {
+      const r = e.getBoundingClientRect();
+      if (r.width || r.height) return r;
+      e = e.previousElementSibling || e.parentElement;
+    }
+    return null;
+  }
+  function offscreen(el) {
+    const r = rectOf(el);
+    if (!r) return true;
+    return r.bottom < -20 || r.top > window.innerHeight + 20;
+  }
+
+  $$('*').forEach((el) => {
+    const vs = [], ps = [];
+    for (const a of el.attributes) {
+      let m = /^data-v(\d+)$/.exec(a.name);
+      if (m) vs.push(+m[1]);
+      m = /^data-p(\d+)$/.exec(a.name);
+      if (m) ps.push(+m[1]);
+    }
+    const min = el.hasAttribute('data-min') ? +el.dataset.min : null;
+    const max = el.hasAttribute('data-max') ? +el.dataset.max : null;
+    if (!vs.length && !ps.length && min === null && max === null) return;
+    vs.sort((a, b) => a - b); ps.sort((a, b) => a - b);
+    const base = el.innerHTML, basePh = el.getAttribute('placeholder');
+    let cur = -1, curP = -1;
+    reg(el, (lv) => {
+      let k = 0; for (const n of vs) if (n <= lv) k = n;
+      if (vs.length && k !== cur) { el.innerHTML = k ? el.getAttribute('data-v' + k) : base; cur = k; fill(el); }
+      let kp = 0; for (const n of ps) if (n <= lv) kp = n;
+      if (ps.length && kp !== curP && document.activeElement !== el) { el.setAttribute('placeholder', kp ? el.getAttribute('data-p' + kp) : basePh); curP = kp; }
+      el.hidden = (min !== null && lv < min) || (max !== null && lv > max);
+    });
+  });
+
+  function pump(force) {
+    for (const it of items) {
+      if (it.at === L) continue;
+      if (force || offscreen(it.el)) { it.apply(L); it.at = L; }
+    }
+  }
+
+  /* ---------- level classes (applied while the page is moving) ---------- */
+  let classesAt = -1, classesDue = 0;
+  const classHooks = [];
+  function applyClasses() {
+    for (let i = 1; i <= MAXL; i++) root.classList.toggle('w' + i, i <= L);
+    classesAt = L;
+    classHooks.forEach((fn) => fn(L));
+  }
+
+  /* ---------- countdown ---------- */
+  const cd = { el: $('#countdown'), mode: -1, extra: 0, k: 0, n: 10, hold: 0 };
+  const cdLabel = $('.cd-label', cd.el), cdNum = $('.cd-num', cd.el), cdSub = $('.cd-sub', cd.el);
+  const cdModeFor = (lv) => (isBirthday ? 9 : lv === 14 ? 5 : lv >= 10 ? 4 : lv >= 8 ? 3 : lv >= 6 ? 2 : lv >= 4 ? 1 : 0);
+  reg(cd.el, (lv) => { const m = cdModeFor(lv); if (m !== cd.mode) { cd.mode = m; cd.k = 0; cd.n = 10; cd.hold = 0; } cdTick(); });
+  function cdTick() {
+    const ms = Math.max(0, T28 - Date.now());
+    let label = 'Next 28 July in', num = '', sub = LONG28;
+    if (cd.mode <= 1) {
+      if (cd.mode === 1) { cd.extra += 1; sub = LONG28 + ' (getting closer faster)'; }
+      const real = Math.floor(ms / 1000);
+      const s = cd.mode === 1 ? Math.max(Math.min(real, 86400 * 3), real - cd.extra) : real;
+      num = `${Math.floor(s / 86400)} days ${pad2(Math.floor(s / 3600) % 24)}:${pad2(Math.floor(s / 60) % 60)}:${pad2(s % 60)}`;
+    } else if (cd.mode === 2) {
+      const units = [
+        `${fmt(Math.ceil(ms / 864e5))} days`,
+        `${fmt(Math.ceil(ms / 36e5))} hours`,
+        `${fmt(Math.ceil(ms / 6e4))} minutes`,
+        `${fmt(Math.ceil(ms / 864e5))} sleeps`,
+        `${fmt(ms / 1000 * 1.2 / 1e6)} million heartbeats`,
+        '1 cake',
+      ];
+      num = units[Math.floor(cd.k / 5) % units.length];
+      sub = 'We’ve been counting in every unit we know.';
+    } else if (cd.mode === 3) {
+      label = 'Almost…';
+      sub = 'Hold on. Hold on.';
+      if (cd.hold > 0) { cd.hold--; num = '…not yet.'; if (!cd.hold) cd.n = 10; }
+      else { num = String(cd.n); if (cd.k % 2 === 0) { cd.n--; if (cd.n < 1) cd.hold = 4; } }
+    } else if (cd.mode === 5) {
+      label = 'Shh';
+      num = ['3…', '2…', '2…', '2…', '2 and a half…', '2 and three quarters…'][Math.floor(cd.k / 6) % 6];
+      sub = 'Wait for it. Wait for it.';
+    } else if (cd.mode === 4) {
+      label = 'It’s 28 July'; num = '00:00:00'; sub = 'It’s today. It’s always today.';
+    } else {
+      label = 'It’s 28 July!'; num = 'Today 🎉'; sub = 'Happy birthday to everyone born today.';
+    }
+    cd.k++;
+    if (cdLabel.textContent !== label) cdLabel.textContent = label;
+    if (cdNum.textContent !== num) cdNum.textContent = num;
+    if (cdSub.textContent !== sub) cdSub.textContent = sub;
+  }
+
+  /* ---------- mini calendar ---------- */
+  const calCard = $('#calendar');
+  reg(calCard, (lv) => {
+    const y = T28.getFullYear();
+    const lead = (new Date(y, 6, 1).getDay() + 6) % 7;
+    const row28 = Math.floor((lead + 27) / 7);
+    let html = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((h) => `<span class="h">${lv >= 10 ? '28' : h}</span>`).join('');
+    html += '<span></span>'.repeat(lead);
+    for (let d = 1; d <= 31; d++) {
+      const row = Math.floor((lead + d - 1) / 7);
+      let cls = 'd', shown = d;
+      if (d === 28) cls += ' is28';
+      else if (lv >= 15) cls += ' back';
+      else if (lv >= 12) { shown = ''; cls += ' gone'; }
+      else if (lv >= 8 || (lv >= 6 && row === row28) || (lv >= 4 && (d === 27 || d === 29))) { shown = 28; cls += ' also28'; }
+      html += `<span class="${cls}">${shown}</span>`;
+    }
+    $('.cal-grid', calCard).innerHTML = html;
+    $('.cal-title', calCard).textContent = lv >= 15 ? 'July (everyone’s back)' : lv === 14 ? 'Shh' : lv >= 12 ? 'July (empty)' : lv >= 10 ? '28 July 28 July' : lv >= 8 ? 'July (all of it)' : `July ${y}`;
+    $('.cal-cap', calCard).textContent =
+      lv >= 15 ? 'Every single day came back. For you.' :
+      lv === 14 ? 'The other days are hiding. Don’t say anything.' :
+      lv >= 12 ? 'The other 30 days have left to join the conga line. 28 is holding the fort.' :
+      lv >= 8 ? 'Please stop checking the calendar. It isn’t going to change back.' :
+      lv >= 6 ? 'Most of the month has decided to be 28 July.' :
+      lv >= 4 ? '27 and 29 July have been temporarily reassigned.' :
+      `28 July ${y} falls on a ${WEEKDAY}.`;
+  });
+
+  /* ---------- tear-off calendar ---------- */
+  const tear = $('.tearoff');
+  const pad = $('.pad', tear);
+  const padReset = $('.pad-reset', tear);
+  const padCandles = $('.pad-candles', tear);
+  let torn = 0, tearing = false;
+  const candleHTML = (n) => '<span class="candle"></span>'.repeat(n);
+  function sheetContent(n) {
+    if (L >= 3 || n === 0) {
+      const w = n === 0 ? WEEKDAY : L >= 8 ? 'still' : L >= 5 ? 'again' : WEEKDAY;
+      return { m: 'July', d: 28, w };
+    }
+    const d = new Date(T28.getFullYear(), 6, 28 + n);
+    return { m: d.toLocaleDateString('en-GB', { month: 'long' }), d: d.getDate(), w: d.toLocaleDateString('en-GB', { weekday: 'long' }) };
+  }
+  function setSheet(sheet, n) {
+    const c = sheetContent(n);
+    $('.sh-m', sheet).textContent = c.m;
+    $('.sh-d', sheet).textContent = c.d;
+    $('.sh-w', sheet).textContent = c.w;
+  }
+  const firstSheet = $('.sheet', pad);
+  firstSheet.classList.add('top');
+  setSheet(firstSheet, 0);
+  reg(tear, (lv) => {
+    padCandles.innerHTML = candleHTML(lv >= 5 ? Math.min(lv - 4, 6) : 0);
+    const top = $('.sheet.top', pad);
+    if (top && !tearing) setSheet(top, torn);
+  });
+  let pileEl = null;
+  function addToPile(c) {
+    if (!pileEl) { pileEl = document.createElement('div'); pileEl.className = 'pile'; pileEl.setAttribute('aria-hidden', 'true'); document.body.append(pileEl); }
+    const m = document.createElement('div');
+    m.className = 'mini';
+    m.textContent = c.d;
+    m.style.transform = `translate(${rnd(-30, 30)}px, ${rnd(-4, 4) - pileEl.children.length * 2}px) rotate(${rnd(-35, 35)}deg)`;
+    pileEl.append(m);
+    while (pileEl.children.length > 14) pileEl.firstChild.remove();
+  }
+  pad.addEventListener('click', () => {
+    if (tearing) return;
+    tearing = true;
+    const top = $('.sheet.top', pad);
+    const was = { d: $('.sh-d', top).textContent };
+    torn++;
+    const next = top.cloneNode(true);
+    next.classList.remove('top', 'tearing');
+    next.classList.add('under');
+    setSheet(next, torn);
+    pad.insertBefore(next, top);
+    top.classList.add('tearing');
+    snd('rip');
+    S.score += 0.15;
+    setTimeout(() => {
+      top.remove();
+      next.classList.remove('under');
+      next.classList.add('top');
+      tearing = false;
+      if (L >= 6) addToPile(was);
+      padReset.hidden = !(L < 3 && torn > 0);
+    }, 1050);
+  });
+  padReset.addEventListener('click', () => {
+    torn = 0;
+    setSheet($('.sheet.top', pad), 0);
+    padReset.hidden = true;
+  });
+
+  /* ---------- the cake ---------- */
+  const cakeWrap = $('.cake-wrap');
+  const cakeCandles = $('.cake .candles');
+  const nCandles = Math.max(1, Math.min(80, parseInt(C.candles, 10) || 28));
+  cakeCandles.innerHTML = candleHTML(nCandles);
+  let finaleOn = false;
+  function blowOut(c) {
+    if (c.classList.contains('out')) return;
+    c.classList.add('out');
+    const sm = document.createElement('span'); sm.className = 'smoke'; c.append(sm);
+    snd('puff');
+    if (!$$('.candle:not(.out)', cakeCandles).length) setTimeout(celebrate, 700);
+  }
+  cakeCandles.addEventListener('click', (e) => { if (e.target.classList.contains('candle')) blowOut(e.target); });
+  $('.blow', cakeWrap).addEventListener('click', () => {
+    snd('whoosh');
+    $$('.candle:not(.out)', cakeCandles).forEach((c, i) => setTimeout(() => {
+      if (c.classList.contains('out')) return;
+      c.classList.add('out');
+      const sm = document.createElement('span'); sm.className = 'smoke'; c.append(sm);
+      if (!$$('.candle:not(.out)', cakeCandles).length) setTimeout(celebrate, 900);
+    }, i * 35));
+  });
+
+  /* ---------- confetti ---------- */
+  const confetti = (() => {
+    let cv = null, cx, parts = [], rainUntil = 0, running = false;
+    const COLORS = ['#e85a76', '#ffcf4a', '#5bb3e0', '#7bc47f', '#b48cf2', '#ff8a3d'];
+    function ensure() {
+      if (cv) return;
+      cv = document.createElement('canvas'); cv.className = 'confetti'; document.body.append(cv);
+      cx = cv.getContext('2d'); size(); addEventListener('resize', size);
+    }
+    function size() { cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
+    function add(x, y, vx, vy) {
+      parts.push({ x, y, vx, vy, r: rnd(0, 6.28), vr: rnd(-.2, .2), w: rnd(6, 11), h: rnd(3, 6), c: COLORS[(Math.random() * COLORS.length) | 0], life: 1 });
+    }
+    function loop() {
+      const d = devicePixelRatio;
+      cx.clearRect(0, 0, cv.width, cv.height);
+      if (Date.now() < rainUntil) for (let i = 0; i < 5; i++) add(rnd(0, innerWidth), -10, rnd(-1, 1), rnd(1, 3));
+      parts = parts.filter((p) => p.y < innerHeight + 30 && p.life > 0);
+      for (const p of parts) {
+        p.vy += 0.09; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+        if (p.vy > 3.2) p.vy = 3.2;
+        cx.save(); cx.translate(p.x * d, p.y * d); cx.rotate(p.r); cx.fillStyle = p.c;
+        cx.fillRect(-p.w * d / 2, -p.h * d / 2, p.w * d, p.h * d * Math.abs(Math.cos(p.r * 2)) + d); cx.restore();
+      }
+      if (parts.length || Date.now() < rainUntil) requestAnimationFrame(loop); else { running = false; cx.clearRect(0, 0, cv.width, cv.height); }
+    }
+    function go() { if (!running) { running = true; requestAnimationFrame(loop); } }
+    return {
+      burst(x, y, n) { ensure(); for (let i = 0; i < (n || 30); i++) { const a = rnd(0, 6.28), s = rnd(2, 7); add(x, y, Math.cos(a) * s, Math.sin(a) * s - 2); } go(); },
+      rain(ms) { ensure(); rainUntil = Math.max(rainUntil, Date.now() + ms); go(); },
+    };
+  })();
+
+  /* ---------- toasts ---------- */
+  const toasts = document.createElement('div');
+  toasts.className = 'toasts'; toasts.setAttribute('aria-live', 'polite');
+  document.body.append(toasts);
+  function toast(text, icon, ms) {
+    const t = document.createElement('div');
+    t.className = 'toast';
+    t.innerHTML = `<i>${icon || '🎈'}</i><span></span>`;
+    t.lastChild.textContent = text;
+    toasts.append(t);
+    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 450); }, ms || 5200);
+  }
+  const MILESTONES = {
+    2: ['Mira from Lisbon just left a birthday wish.', '💬'],
+    4: ['Someone born on 28 July is viewing this page.', '👀'],
+    5: ['27 July has left the chat.', '🚪'],
+    6: ['29 July is typing…', '✍️'],
+    7: ['A candle has asked to speak to the manager.', '🕯️'],
+    8: ['The other 364 days are on their way.', '📅'],
+    9: ['The cake has arrived. It looks nervous.', '🎂'],
+    10: ['Someone turned the lights down and the music up.', '🪩'],
+    11: ['Your birthday is trending in 14 languages.', '🌍'],
+    12: ['A conga line has formed behind your cursor.', '💃'],
+    13: ['Some of the words have started turning into “birthday”.', '📖'],
+    14: ['Shh. Lights off. Everyone hide.', '🤫'],
+  };
+  function milestones() {
+    let delay = 2500;
+    for (let i = 2; i <= L; i++) {
+      if (MILESTONES[i] && once(`r${S.rounds}:t${i}`)) {
+        const [msg, ic] = MILESTONES[i];
+        setTimeout(() => toast(msg, ic), delay);
+        delay += 3500;
+      }
+    }
+  }
+
+  /* ---------- balloons ---------- */
+  const balloons = [];
+  let mouse = null, bRunning = false, lastT = 0;
+  addEventListener('pointermove', (e) => { mouse = { x: e.clientX, y: e.clientY }; }, { passive: true });
+  const BCOL = ['#e85a76', '#ffcf4a', '#5bb3e0', '#7bc47f', '#b48cf2', '#ff8a3d'];
+  function spawnBalloon() {
+    if (finaleOn) return;
+    const c = BCOL[(Math.random() * BCOL.length) | 0];
+    const el = document.createElement('div');
+    el.className = 'balloon';
+    el.setAttribute('aria-hidden', 'true');
+    const big = L >= 7 ? rnd(1, 1.5) : 1;
+    el.style.width = 54 * big + 'px';
+    el.innerHTML = `<svg viewBox="0 0 54 120"><ellipse cx="27" cy="30" rx="24" ry="29" fill="${c}"/><ellipse cx="18" cy="19" rx="5" ry="9" fill="#fff" opacity=".35"/><path d="M23 58 L31 58 L27 63z" fill="${c}"/><path d="M27 63 Q20 80 27 95 T25 120" stroke="#999" stroke-width="1.2" fill="none"/>${L >= 9 && Math.random() < 0.6 ? '<text x="27" y="38" text-anchor="middle" font-family="Georgia" font-weight="700" font-size="19" fill="#fff">28</text>' : ''}</svg>`;
+    const b = { el, x: rnd(20, innerWidth - 80), y: innerHeight + 20, vx: 0, vy: -rnd(0.5, 0.95), ph: rnd(0, 6.28), w: 54 * big };
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.width * 0.55;
+      snd('pop');
+      confetti.burst(x, y, 26);
+      const lab = document.createElement('div');
+      lab.className = 'pop-label'; lab.textContent = L >= 6 ? '28' : 'pop!';
+      lab.style.left = x - 16 + 'px'; lab.style.top = y - 20 + 'px';
+      document.body.append(lab); setTimeout(() => lab.remove(), 1300);
+      el.remove(); b.dead = true;
+      S.score += 0.2;
+    });
+    document.body.append(el);
+    balloons.push(b);
+    if (!bRunning) { bRunning = true; lastT = performance.now(); requestAnimationFrame(bLoop); }
+  }
+  function bLoop(t) {
+    const dt = Math.min(50, t - lastT) / 16.7; lastT = t;
+    for (const b of balloons) {
+      if (b.dead) continue;
+      b.ph += 0.02 * dt;
+      if (L >= 8 && mouse) { b.vx += (mouse.x - b.x - b.w / 2) * 0.00006 * dt; b.vx *= 0.985; }
+      b.x += (Math.sin(b.ph) * 0.35 + b.vx) * dt;
+      b.y += b.vy * dt * 1.4;
+      b.el.style.transform = `translate(${b.x}px, ${b.y}px) rotate(${Math.sin(b.ph) * 6}deg)`;
+      if (b.y < -b.w * 2.4) { b.el.remove(); b.dead = true; }
+    }
+    for (let i = balloons.length - 1; i >= 0; i--) if (balloons[i].dead) balloons.splice(i, 1);
+    if (balloons.length) requestAnimationFrame(bLoop); else bRunning = false;
+  }
+  const balloonGap = (lv) => (lv === 14 ? 0 : lv >= 10 ? 2600 : lv >= 8 ? 6000 : lv >= 6 ? 14000 : lv >= 4 ? 30000 : lv >= 3 ? 55000 : 0);
+  (function balloonLoop() {
+    const g = balloonGap(L);
+    if (g && !document.hidden) spawnBalloon();
+    else if (L === 2 && !document.hidden && once(`r${S.rounds}:b2`)) spawnBalloon();
+    setTimeout(balloonLoop, g ? g * rnd(0.6, 1.3) : 8000);
+  })();
+
+  /* ---------- cookie banner(s) ---------- */
+  function banner(text, a, b, done) {
+    const el = document.createElement('div');
+    el.className = 'cookie'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Cookies');
+    el.innerHTML = '<p></p><div class="row"><button class="btn" type="button"></button><button class="btn btn-ghost" type="button"></button></div>';
+    $('p', el).textContent = text;
+    const [b1, b2] = $$('button', el);
+    b1.textContent = a; b2.textContent = b;
+    b1.onclick = () => { el.remove(); done(0); };
+    b2.onclick = () => { el.remove(); done(1); };
+    document.body.append(el);
+  }
+  setTimeout(() => {
+    if (L < 7 && S.cookie === null && S.rounds === 0) {
+      banner('Dayfile keeps a little data in your browser to remember your preferences. Nothing leaves your device.', 'Accept', 'Decline', (i) => { S.cookie = i ? 'declined' : 'accepted'; save(); });
+    }
+  }, 1400);
+  function cakeCookie() {
+    if (L >= 7 && L < 14 && once(`r${S.rounds}:cake-cookie`)) {
+      setTimeout(() => banner('We use cake to remember birthdays. By continuing to scroll, you agree to the cake.', 'Accept cake', 'Also accept cake', (i) => toast(i ? 'Also a great choice.' : 'Great choice.', '🍰')), 4000);
+    }
+  }
+
+  /* ---------- navigation that goes nowhere ---------- */
+  const goTop = () => scrollTo({ top: 0, behavior: 'smooth' });
+  const SOON = 'That page is being updated. Back soon!';
+  const GO = {
+    prev: () => (L >= 5 ? 'same' : L >= 3 ? '27 July isn’t taking visitors today.' : SOON),
+    next: () => (L >= 5 ? 'same' : L >= 3 ? '29 July is too nervous to come out.' : SOON),
+    calendar: () => (L >= 6 ? 'same' : 'The full calendar is being rebuilt. Back soon!'),
+    random: () => (L >= 3 ? 'random' : 'Random day is having a little rest. Try again later.'),
+    month: () => (L >= 10 ? 'There is only 28 July.' : L >= 5 ? 'Every month is July now. It’s simpler.' : 'Month pages are being updated. Back soon!'),
+    about: () => (L === 14 ? 'Shh. Nobody’s here. Go back to the top.' : L >= 9 ? 'We’re the other 364 days. We made this for you.' : L >= 6 ? 'Dayfile is an almanac about one day. We’re very focused.' : 'Dayfile is a small independent almanac. Thanks for reading!'),
+    home: () => 'top',
+  };
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-go]');
+    if (!a) return;
+    e.preventDefault();
+    const r = (GO[a.dataset.go] || GO.home)();
+    if (r === 'top') return goTop();
+    if (r === 'same') { goTop(); toast(L >= 8 ? 'There’s nowhere else to go.' : 'You’re already on 28 July.', '📅'); return; }
+    if (r === 'random') { goTop(); toast('🎲 Rolling… 28 July!', '🎲'); return; }
+    toast(r, a.dataset.go === 'about' ? '📖' : '🛠️');
+  });
+
+  /* ---------- search ---------- */
+  const search = $('.search');
+  const sInput = $('input', search);
+  const WANT = '28 July';
+  sInput.addEventListener('input', (e) => {
+    if (L < 6 || e.inputType === undefined) return;
+    if (e.inputType.startsWith('delete')) return;
+    sInput.value = WANT.slice(0, Math.min(WANT.length, sInput.value.length));
+  });
+  search.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = sInput.value.trim();
+    if (!q) return;
+    if (L >= 9) { goTop(); toast('Found it. It was 28 July.', '🔍'); }
+    else if (L >= 3) toast(`No results for “${q.slice(0, 30)}”. Did you mean 28 July?`, '🔍');
+    else toast('Date search is being rebuilt. Back soon!', '🛠️');
+    sInput.value = '';
+  });
+
+  /* ---------- wishes ---------- */
+  const mine = $('.mine-wishes');
+  function renderWishes() {
+    mine.innerHTML = '';
+    S.wishes.slice(-12).reverse().forEach((w) => {
+      const f = document.createElement('figure');
+      f.className = 'wish mine';
+      f.innerHTML = '<blockquote></blockquote><figcaption></figcaption>';
+      $('blockquote', f).textContent = w.t;
+      $('figcaption', f).textContent = w.n || 'you';
+      mine.append(f);
+    });
+  }
+  renderWishes();
+  const wishForm = $('.wish-form');
+  wishForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const t = $('#wish-text').value.trim().slice(0, 280);
+    const n = $('#wish-name').value.trim().slice(0, 40);
+    const out = $('.form-result', wishForm);
+    out.hidden = false;
+    if (!t) { out.textContent = 'Write something first!'; return; }
+    S.wishes.push({ t, n }); save(); renderWishes();
+    $('#wish-text').value = '';
+    out.textContent = L >= 8 ? 'Lovely. Everyone read it out loud, together, slightly out of time.' : L >= 5 ? 'Lovely. We’ve read it out loud.' : 'Thanks! Your wish is saved in this browser only.';
+    snd('chime');
+  });
+  const remind = $('.remind-form');
+  remind.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const out = $('.form-result', remind);
+    out.hidden = false;
+    out.textContent = L >= 8 ? 'No need. It’s already 28 July. (Demo: nothing was sent or stored.)' :
+      L >= 5 ? 'Done. We’ll remind you. Then remind you again. (Demo: nothing was sent or stored.)' :
+      'Done! (This is a demo: nothing was sent or stored.)';
+    $('input', remind).value = '';
+  });
+
+  /* ---------- the song button ---------- */
+  $('.play-song').addEventListener('click', () => snd('playSong'));
+  let autoPlayed = false;
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver((es) => {
+      if (es[0].isIntersecting && L >= 9 && L < 14 && !autoPlayed && snd('ready')) { autoPlayed = true; snd('playSong'); }
+    }, { threshold: 0.6 }).observe($('.tune-card'));
+  }
+
+  /* ---------- title, tabs, copying ---------- */
+  const baseTitle = () => (L >= CAKE ? '🎂 Make a wish' : L === 14 ? 'shh' : L >= 9 ? '28 July 28 July 28 July' : L >= 6 ? '28 July — On Every Day | Dayfile' : '28 July — On This Day | Dayfile');
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && L >= 5) document.title = L >= 8 ? 'we can see you’re on another tab' : 'come back, the candles are lit';
+    else document.title = baseTitle();
+    if (document.hidden) { applyClasses(); pump(true); }
+  });
+  document.addEventListener('copy', (e) => {
+    if (L < 7 || !e.clipboardData) return;
+    const sel = String(getSelection());
+    if (!sel) return;
+    e.clipboardData.setData('text/plain', sel + ' (happy birthday)');
+    e.preventDefault();
+  });
+
+  /* ---------- the finale ---------- */
+  function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  function celebrate() {
+    if (finaleOn) return;
+    finaleOn = true;
+    snd('stopAmbient');
+    balloons.forEach((b) => { b.el.remove(); b.dead = true; });
+    const ov = document.createElement('div');
+    ov.className = 'finale';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Happy birthday');
+    const paras = (Array.isArray(C.message) ? C.message : [C.message]).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join('');
+    ov.innerHTML = `<div class="finale-card">
+      <p class="eyebrow">28 July</p>
+      <h2>${NAME ? `Happy birthday, ${esc(NAME)}.` : 'Happy birthday.'}</h2>
+      <div class="msg">${paras}</div>
+      ${FROM ? `<p class="sig">— ${esc(FROM)}</p>` : '<div style="height:12px"></div>'}
+      <div class="row"><button class="btn btn-ghost again" type="button">♪ Play the song again</button><button class="btn close" type="button">Back to the almanac</button></div>
+    </div>`;
+    document.body.append(ov);
+    requestAnimationFrame(() => requestAnimationFrame(() => ov.classList.add('show')));
+    confetti.rain(9000);
+    setTimeout(() => confetti.burst(innerWidth / 2, innerHeight / 2, 120), 300);
+    setTimeout(() => snd('playSong', 'finale'), 700);
+    $('.again', ov).onclick = () => { snd('playSong', 'finale'); confetti.rain(5000); };
+    $('.close', ov).onclick = endRound;
+    setTimeout(() => $('.close', ov).focus(), 1600);
+  }
+  function endRound() {
+    S.rounds += 1; S.score = 0; S.seen = {};
+    save();
+    ss.del(FK);
+    const keep = qs.get('for');
+    location.replace(location.pathname + (keep ? '?for=' + encodeURIComponent(keep) : ''));
+  }
+  // Escape closes the finale.
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && finaleOn) endRound(); });
+
+  /* ==========================================================
+     LAYERS 11–15
+     ========================================================== */
+
+  /* ---------- 11: every language, a scrolling title, a cake favicon ---------- */
+  const HB = ['İyi ki doğdun', 'Feliz cumpleaños', 'Joyeux anniversaire', 'Alles Gute zum Geburtstag', 'Buon compleanno', 'お誕生日おめでとう',
+    'С днём рождения', 'Grattis på födelsedagen', '생일 축하해', 'Gelukkige verjaardag', 'Wszystkiego najlepszego', 'Χρόνια πολλά', 'Parabéns', '生日快乐'];
+  const tickerLine = [...HB, NAME ? `Happy birthday, ${NAME}` : 'Happy birthday'].join('  ✦  ') + '  ✦  ';
+  $('.ticker-run').textContent = tickerLine + tickerLine;
+
+  const marquee = NAME ? `happy birthday ${NAME} · ` : 'happy birthday · ';
+  let mq = 0;
+  setInterval(() => {
+    if (document.hidden || classesAt < 11 || classesAt > 13 || finaleOn) return;
+    mq = (mq + 1) % marquee.length;
+    document.title = marquee.slice(mq) + marquee.slice(0, mq);
+  }, 320);
+
+  const iconLink = $('link[rel="icon"]');
+  const icon0 = iconLink.href;
+  const cakeIcon = 'data:image/svg+xml,' + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='4' y='15' width='24' height='14' rx='3' fill='#ffd9e3'/><path d='M4 18h24v-1a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3z' fill='#fff'/><rect x='4' y='23' width='24' height='2' fill='#e85a76'/><rect x='14.8' y='6' width='2.4' height='9' fill='#e85a76'/><ellipse cx='16' cy='4' rx='2.2' ry='3.2' fill='#ffb627'/></svg>");
+  classHooks.push((lv) => { iconLink.href = lv >= 11 ? cakeIcon : icon0; });
+
+  /* ---------- 11–13: letters fall off the page ---------- */
+  const fallen = [];
+  function dropLetter() {
+    const pool = $$('main h2, main p, .wish blockquote, .people strong, .chips b').filter((el) => {
+      if (el.closest('[hidden]') || el.closest('.countdown')) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.top > 40 && r.bottom < innerHeight - 30;
+    });
+    if (!pool.length) return;
+    const el = pool[(Math.random() * pool.length) | 0];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/\S/.test(n.nodeValue) && !n.parentElement.classList.contains('gone-letter')) nodes.push(n);
+    if (!nodes.length) return;
+    const node = nodes[(Math.random() * nodes.length) | 0];
+    const idx = [];
+    for (let i = 0; i < node.nodeValue.length; i++) if (/[A-Za-z0-9À-ž]/.test(node.nodeValue[i])) idx.push(i);
+    if (!idx.length) return;
+    const mid = node.splitText(idx[(Math.random() * idx.length) | 0]);
+    mid.splitText(1);
+    const hole = document.createElement('span');
+    hole.className = 'gone-letter';
+    mid.replaceWith(hole); hole.append(mid);
+    const r = hole.getBoundingClientRect();
+    const cs = getComputedStyle(hole);
+    const f = document.createElement('span');
+    f.className = 'fall-letter';
+    f.setAttribute('aria-hidden', 'true');
+    f.textContent = mid.nodeValue;
+    Object.assign(f.style, { left: r.left + 'px', top: r.top + 'px', fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle, color: cs.color });
+    document.body.append(f);
+    const dy = innerHeight - r.bottom - rnd(2, 24), dx = rnd(-50, 50), rot = rnd(-220, 220);
+    requestAnimationFrame(() => requestAnimationFrame(() => { f.style.transform = `translate(${dx}px, ${dy}px) rotate(${rot}deg)`; }));
+    setTimeout(() => snd('tick'), 1300);
+    fallen.push(f);
+    while (fallen.length > 50) fallen.shift().remove();
+  }
+  (function letterLoop() {
+    const on = classesAt >= 11 && classesAt <= 13 && !document.hidden && !finaleOn;
+    if (on) dropLetter();
+    setTimeout(letterLoop, classesAt >= 13 ? rnd(1500, 2800) : classesAt >= 12 ? rnd(3500, 5500) : rnd(6000, 9000));
+  })();
+  classHooks.push((lv) => {
+    if (lv >= 14) { fallen.forEach((f) => f.remove()); fallen.length = 0; }
+  });
+
+  /* ---------- 12–13: the conga line ---------- */
+  const CONGA_DAYS = ['27', '29', '1', '14', '31', '3', '9', '19', '25', '12', '5', '30', '2', '8', '21', '17'];
+  let conga = [], trail = [], congaRaf = 0, congaT = 0;
+  function startConga() {
+    if (conga.length) return;
+    conga = CONGA_DAYS.map((d) => {
+      const e = document.createElement('div');
+      e.className = 'conga'; e.setAttribute('aria-hidden', 'true');
+      e.innerHTML = `<b></b>${d}`;
+      document.body.append(e);
+      return e;
+    });
+    trail = [];
+    const step = () => {
+      congaT += 1;
+      let x, y;
+      if (mouse) { x = mouse.x; y = mouse.y; }
+      else { x = innerWidth / 2 + Math.cos(congaT / 90) * innerWidth * 0.35; y = innerHeight / 2 + Math.sin(congaT / 60) * innerHeight * 0.3; }
+      // only record real movement, so the line stays stretched out when the mouse rests
+      const last = trail[trail.length - 1];
+      if (!last) for (let i = 0; i < 200; i++) trail.push([x - 200 + i, y]);
+      else if (Math.hypot(x - last[0], y - last[1]) > 3) {
+        const steps = Math.min(40, Math.ceil(Math.hypot(x - last[0], y - last[1]) / 3));
+        for (let i = 1; i <= steps; i++) trail.push([last[0] + (x - last[0]) * i / steps, last[1] + (y - last[1]) * i / steps]);
+      }
+      while (trail.length > 400) trail.shift();
+      conga.forEach((e, i) => {
+        const p = trail[Math.max(0, trail.length - 1 - (i + 1) * 9)];
+        const hop = Math.abs(Math.sin(congaT / 7 + i * 0.6)) * -7;
+        e.style.transform = `translate(${p[0] + 8}px, ${p[1] + 14 + hop}px) rotate(${Math.sin(congaT / 7 + i * 0.6) * 9}deg)`;
+      });
+      congaRaf = requestAnimationFrame(step);
+    };
+    congaRaf = requestAnimationFrame(step);
+  }
+  function stopConga() { cancelAnimationFrame(congaRaf); conga.forEach((e) => e.remove()); conga = []; }
+  classHooks.push((lv) => { if (lv === 12 || lv === 13) startConga(); else stopConga(); });
+
+  /* ---------- 13: words turn into "birthday" ---------- */
+  const BWORDS = ['birthday', 'birthday', 'birthday', 'birthday', 'cake', 'candles', 'balloons', NAME || 'you'];
+  const doneText = new WeakSet();
+  function birthdayify(el, frac) {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const list = [];
+    for (let n = w.nextNode(); n; n = w.nextNode()) if (!doneText.has(n)) list.push(n);
+    list.forEach((t) => {
+      doneText.add(t);
+      t.nodeValue = t.nodeValue.replace(/[A-Za-zÀ-ž’']{4,}/g, (m) => {
+        if (Math.random() > frac) return m;
+        const r = BWORDS[(Math.random() * BWORDS.length) | 0];
+        return m[0] !== m[0].toLowerCase() ? r[0].toUpperCase() + r.slice(1) : r;
+      });
+    });
+  }
+  $$('main p:not(.lead):not(.whisper):not(.viewers):not(.cd-label):not(.cd-num):not(.cd-sub):not(.form-result):not(.pad-hint):not(.cal-cap), main blockquote, .people li div > span, .obs span')
+    .forEach((el) => reg(el, (lv) => { if (lv >= 13 && lv < CAKE) birthdayify(el, lv >= 14 ? 0.3 : 0.2); }));
+
+  /* ---------- 14: lights off, hide and seek ---------- */
+  const torch = document.createElement('div');
+  torch.className = 'torch'; torch.hidden = true; torch.setAttribute('aria-hidden', 'true');
+  document.body.append(torch);
+  const moveTorch = (x, y) => { torch.style.setProperty('--tx', x + 'px'); torch.style.setProperty('--ty', y + 'px'); };
+  moveTorch(innerWidth / 2, innerHeight * 0.45);
+  let peeks = [];
+  const EYES = '<svg viewBox="0 0 40 30"><path d="M20 0 L26 11 H14z" fill="#e85a76"/><circle cx="20" cy="1" r="2" fill="#ffcf4a"/><g class="lids"><ellipse cx="13" cy="20" rx="6" ry="7" fill="#fffdf2"/><ellipse cx="27" cy="20" rx="6" ry="7" fill="#fffdf2"/><circle class="pupil" cx="13" cy="21" r="3" fill="#160f2b"/><circle class="pupil" cx="27" cy="21" r="3" fill="#160f2b"/></g></svg>';
+  function lookAt(x, y) {
+    peeks.forEach((p) => {
+      const r = p.getBoundingClientRect();
+      const ang = Math.atan2(y - (r.top + 14), x - (r.left + 20));
+      const dx = Math.cos(ang) * 2.2, dy = Math.sin(ang) * 2.2;
+      $$('.pupil', p).forEach((c, i) => { c.setAttribute('cx', (i ? 27 : 13) + dx); c.setAttribute('cy', 21 + dy); });
+    });
+  }
+  function onTorch(e) { if (!torch.hidden) { moveTorch(e.clientX, e.clientY); lookAt(e.clientX, e.clientY); } }
+  addEventListener('pointermove', onTorch, { passive: true });
+  addEventListener('pointerdown', onTorch, { passive: true });
+  function addPeeks() {
+    if (peeks.length) return;
+    const hosts = $$('.card, .wish, .chips li, .countdown, .people li, .timeline li, .remind').filter((e) => !e.closest('[hidden]'));
+    for (let i = hosts.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [hosts[i], hosts[j]] = [hosts[j], hosts[i]]; }
+    hosts.slice(0, 16).forEach((h) => {
+      if (getComputedStyle(h).position === 'static') h.style.position = 'relative';
+      const p = document.createElement('span');
+      p.className = 'peek'; p.setAttribute('aria-hidden', 'true');
+      p.style.left = rnd(8, 72) + '%';
+      p.innerHTML = EYES;
+      p.firstChild.style.animationDelay = rnd(0.2, 3) + 's';
+      $('.lids', p).style.animationDelay = rnd(0, 4) + 's';
+      h.append(p);
+      peeks.push(p);
+    });
+  }
+  function removePeeks() { peeks.forEach((p) => p.remove()); peeks = []; }
+  classHooks.push((lv) => {
+    torch.hidden = lv !== 14;
+    if (lv === 14) addPeeks(); else removePeeks();
+  });
+  const GIGGLES = ['hehe', 'shh!', '*giggle*', 'shhh', 'ow, my foot', 'is that them?', 'hehehe'];
+  setInterval(() => {
+    if (torch.hidden || document.hidden || Math.random() < 0.35) return;
+    const vis = peeks.filter((p) => { const r = p.getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; });
+    if (!vis.length) return;
+    const r = vis[(Math.random() * vis.length) | 0].getBoundingClientRect();
+    const g = document.createElement('div');
+    g.className = 'giggle';
+    g.textContent = GIGGLES[(Math.random() * GIGGLES.length) | 0];
+    g.style.left = r.left + 'px'; g.style.top = r.top - 18 + 'px';
+    document.body.append(g);
+    setTimeout(() => g.remove(), 1700);
+    snd(g.textContent.startsWith('sh') ? 'shh' : 'giggle');
+  }, 3500);
+
+  /* ---------- 15: SURPRISE! ---------- */
+  let surprised = false;
+  setInterval(() => {
+    if (surprised || L < CAKE || cakeWrap.hidden || finaleOn || document.hidden) return;
+    const r = cakeWrap.getBoundingClientRect();
+    if (r.top < innerHeight * 0.85 && r.bottom > 0) {
+      surprised = true;
+      const s = document.createElement('div');
+      s.className = 'surprise'; s.textContent = 'SURPRISE!';
+      document.body.append(s);
+      setTimeout(() => s.remove(), 2700);
+      snd('horn');
+      confetti.burst(innerWidth * 0.2, innerHeight * 0.45, 90);
+      confetti.burst(innerWidth * 0.8, innerHeight * 0.45, 90);
+      for (let i = 0; i < 10; i++) setTimeout(spawnBalloon, i * 160);
+    }
+  }, 400);
+
+  /* ---------- scoring ---------- */
+  let lastY = scrollY;
+  let ticking = false;
+  addEventListener('scroll', () => {
+    const dy = scrollY - lastY; lastY = scrollY;
+    S.score += (dy > 0 ? dy * 0.5 : -dy * 0.25) / innerHeight;
+    if (classesAt !== L && Date.now() > classesDue) applyClasses();
+    if (!ticking) { ticking = true; requestAnimationFrame(() => { ticking = false; pump(false); }); }
+  }, { passive: true });
+  document.addEventListener('click', () => { S.score += 0.25; }, true);
+
+  function onLevel(prev) {
+    root.dataset.level = L;
+    classesDue = Date.now() + 1500;
+    document.title = baseTitle();
+    milestones();
+    cakeCookie();
+    if (L >= CAKE && prev < CAKE) {
+      // Once the cake has quietly replaced the calendar, tell them where to look.
+      const wait = setInterval(() => {
+        if (finaleOn) return clearInterval(wait);
+        if (!cakeWrap.hidden) {
+          clearInterval(wait);
+          if (offscreen($('h1'))) toast('Psst. Go back to the top. We’re ready.', '🎂', 9000);
+        }
+      }, 1000);
+    }
+  }
+
+  let lastSave = 0;
+  setInterval(() => {
+    if (!document.hidden && !finaleOn) S.score += 0.06;
+    if (forced === null) {
+      const nl = computeLevel();
+      if (nl !== L) { const prev = L; L = nl; onLevel(prev); }
+    }
+    if (classesAt !== L && Date.now() > classesDue + 20000) applyClasses();
+    pump(false);
+    if (Date.now() - lastSave > 3000) { save(); lastSave = Date.now(); }
+  }, 1000);
+  setInterval(cdTick, 500);
+  addEventListener('pagehide', save);
+
+  /* ---------- start ---------- */
+  applyClasses();
+  pump(true);
+  document.title = baseTitle();
+  milestones();
+  cakeCookie();
+  save();
+  if (L >= 4) console.log('%cpsst. it’s someone’s birthday. don’t tell them.', 'font: 600 14px Georgia; color: #b3261e');
+
+  // Console helpers: Dayfile.skip() moves one level on, the normal way.
+  window.Dayfile = { level: () => L, toast, confetti, skip(n) { S.score = (Math.floor(S.score / STEP) + (n || 1)) * STEP + 0.01; } };
+})();
