@@ -491,15 +491,60 @@
     if (r === 'top') return goTop();
     if (r === 'same') { goTop(); toast(L >= 8 ? 'There’s nowhere else to go.' : 'You’re already on 28 July.', '📅'); return; }
     if (r === 'random') { goTop(); toast('🎲 Rolling… 28 July!', '🎲'); return; }
-    if (r === 'calendar') {
-      calCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      calCard.classList.remove('flash'); void calCard.offsetWidth; calCard.classList.add('flash');
-      const say = L === 14 ? 'Shh. They’re not in there.' : L >= 12 ? 'The calendar is empty. Check behind you.' : L >= 8 ? 'This is the whole calendar now.' : L >= 6 ? 'It’s mostly 28 July. We’re working on it.' : '';
-      if (say) toast(say, '📅');
-      return;
-    }
+    if (r === 'calendar') { openCalendar(a); return; }
     toast(r, a.dataset.go === 'about' ? '📖' : '🛠️');
   });
+
+  /* ---------- the full calendar: a whole year, one day ---------- */
+  let calModal = null, calOpener = null;
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function calCaption() {
+    if (L >= 15) return 'Every single day is back. They’re all at your party.';
+    if (L === 14) return 'Shh. Everyone is hiding in the empty squares.';
+    if (L >= 12) return 'The other 364 days have left the calendar. Last seen in a conga line.';
+    if (L >= 10) return 'There is only 28 July. There was only ever 28 July.';
+    if (L >= 8) return 'Every month is July now. It’s simpler that way.';
+    if (L >= 5) return 'The other days were asked to appear. They declined.';
+    if (L >= 3) return 'Showing 1 of 365 days. The other 364 are being looked into.';
+    return 'Showing days with entries. More days are being added soon.';
+  }
+  function closeCalendar() {
+    if (!calModal) return;
+    calModal.remove(); calModal = null;
+    if (calOpener) calOpener.focus();
+  }
+  function openCalendar(opener) {
+    if (calModal) return;
+    calOpener = opener || null;
+    const y = T28.getFullYear();
+    const heads = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((h) => `<span class="h">${L >= 10 ? '28' : h}</span>`).join('');
+    let months = '';
+    MONTHS.forEach((name, m) => {
+      const lead = (new Date(y, m, 1).getDay() + 6) % 7;
+      const days = new Date(y, m + 1, 0).getDate();
+      let cells = '<span></span>'.repeat(lead);
+      for (let d = 1; d <= days; d++) {
+        if (m === 6 && d === 28) cells += `<button class="the28" type="button" aria-label="28 July ${y}">28</button>`;
+        else cells += `<span class="e${L >= 15 ? ' back' : ''}"${L >= 6 && L < 15 ? ' title="not today"' : ''}>${L >= 15 ? d : ''}</span>`;
+      }
+      months += `<div class="mon${m === 6 ? ' is-july' : ''}"><h4>${L >= 8 ? 'July' : name}</h4><div class="mgrid">${heads}${cells}</div></div>`;
+    });
+    calModal = document.createElement('div');
+    calModal.className = 'calmodal';
+    calModal.setAttribute('role', 'dialog'); calModal.setAttribute('aria-modal', 'true'); calModal.setAttribute('aria-label', `Calendar ${y}`);
+    calModal.innerHTML = `<div class="calmodal-card">
+      <div class="calmodal-head"><div><p class="eyebrow">Calendar</p><h2>${y}</h2></div><button class="calmodal-x" type="button" aria-label="Close calendar">×</button></div>
+      <div class="year-grid">${months}</div>
+      <p class="small calmodal-cap"></p>
+    </div>`;
+    $('.calmodal-cap', calModal).textContent = calCaption();
+    document.body.append(calModal);
+    $('.calmodal-x', calModal).onclick = closeCalendar;
+    calModal.addEventListener('click', (e) => { if (e.target === calModal) closeCalendar(); });
+    $('.the28', calModal).onclick = () => { closeCalendar(); goTop(); if (L >= 5) toast(L >= 8 ? 'Good choice. It was the only choice.' : 'Good choice.', '📅'); };
+    $('.calmodal-x', calModal).focus();
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && calModal) closeCalendar(); });
 
   /* ---------- search ---------- */
   const search = $('.search');

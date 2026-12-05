@@ -183,9 +183,23 @@ h1 { font-size: clamp(3.4rem, 9vw, 6.2rem); font-weight: 800; letter-spacing: -.
 .col-side { display: flex; flex-direction: column; gap: 18px; padding-top: 24px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); transition: background-color 3s, border-color 3s; }
 .cal-title { margin-bottom: 12px; }
-.cal-card { scroll-margin: 24px; }
-.cal-card.flash { animation: flash 1.4s ease-out; }
-@keyframes flash { 0%, 30% { box-shadow: 0 0 0 4px var(--red), var(--shadow); } 100% { box-shadow: 0 0 0 0 transparent, var(--shadow); } }
+
+/* the full-year calendar (opens from "Calendar") */
+.calmodal { position: fixed; inset: 0; z-index: 140; display: grid; place-items: center; padding: 20px; background: rgba(20, 16, 10, .55); animation: toast-in .25s ease both; }
+.calmodal-card { width: min(940px, 100%); max-height: 90vh; overflow: auto; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 18px; padding: 24px 28px 20px; box-shadow: 0 30px 80px rgba(0, 0, 0, .35); }
+.calmodal-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
+.calmodal-head h2 { margin: 0; font-size: 2rem; }
+.calmodal-x { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-size: 1.4rem; line-height: 1; cursor: pointer; }
+.year-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px 22px; }
+.mon h4 { font: 600 1rem var(--display); margin: 0 0 6px; }
+.mon.is-july h4 { color: var(--red); }
+.mgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; font-size: .72rem; }
+.mgrid .h { font-size: .6rem; font-weight: 700; color: var(--ink-soft); text-transform: uppercase; padding-bottom: 2px; }
+.mgrid .e { height: 21px; border: 1px dashed var(--line); border-radius: 4px; }
+.mgrid .e.back { border-style: solid; color: var(--gold); font-weight: 700; line-height: 19px; }
+.mgrid .the28 { height: 21px; padding: 0; border: 0; border-radius: 4px; background: var(--red); color: #fff; font: 700 .72rem var(--sans); cursor: pointer; box-shadow: 0 0 0 3px rgba(179, 38, 30, .18); }
+.mgrid .the28:hover { transform: scale(1.15); }
+.calmodal-cap { margin: 16px 0 0; text-align: center; }
 .toast.nudge { animation: nudge .35s ease; }
 @keyframes nudge { 30% { transform: translateX(-5px); } 60% { transform: translateX(4px); } }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; font-size: .85rem; font-variant-numeric: tabular-nums; }
