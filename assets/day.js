@@ -497,18 +497,17 @@
     toast(r, a.dataset.go === 'about' ? '📖' : '🛠️');
   });
 
-  /* ---------- the full calendar: a whole year, one day ---------- */
+  /* ---------- the full calendar: a whole year, and every day is 28 June ---------- */
   let calModal = null, calOpener = null;
-  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   function calCaption() {
-    if (L >= 15) return 'Every single day is back. They’re all at your party.';
-    if (L === 14) return 'Shh. Everyone is hiding in the empty squares.';
-    if (L >= 12) return 'The other 364 days have left the calendar. Last seen in a conga line.';
+    if (L >= 15) return 'Every square is a birthday. All 365 of them are yours.';
+    if (L === 14) return 'Shh. Everyone is hiding behind the 28s.';
+    if (L >= 12) return 'The other 364 days have left the calendar. 28 June is covering their shifts.';
     if (L >= 10) return 'There is only 28 June. There was only ever 28 June.';
-    if (L >= 8) return 'Every month is June now. It’s simpler that way.';
-    if (L >= 5) return 'The other days were asked to appear. They declined.';
-    if (L >= 3) return 'Showing 1 of 365 days. The other 364 are being looked into.';
-    return 'Showing days with entries. More days are being added soon.';
+    if (L >= 8) return 'Every month is June. Every day is the 28th. It’s simpler that way.';
+    if (L >= 5) return 'The other days were asked to appear. 28 June went instead, 364 times.';
+    if (L >= 3) return 'We checked again. Still 28 June, all the way down.';
+    return 'All 365 days, as requested. They all came out as 28 June. We’re looking into it.';
   }
   function closeCalendar() {
     if (!calModal) return;
@@ -521,16 +520,18 @@
     const y = T28.getFullYear();
     const heads = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((h) => `<span class="h">${L >= 10 ? '28' : h}</span>`).join('');
     let months = '';
-    MONTHS.forEach((name, m) => {
+    for (let m = 0; m < 12; m++) {
+      // a real year's layout (each month starts on the right weekday and has the right
+      // number of days), but every single date in it is 28 June
       const lead = (new Date(y, m, 1).getDay() + 6) % 7;
       const days = new Date(y, m + 1, 0).getDate();
       let cells = '<span></span>'.repeat(lead);
       for (let d = 1; d <= days; d++) {
         if (m === BM && d === 28) cells += `<button class="the28" type="button" aria-label="28 June ${y}">28</button>`;
-        else cells += `<span class="e${L >= 15 ? ' back' : ''}"${L >= 6 && L < 15 ? ' title="not today"' : ''}>${L >= 15 ? d : ''}</span>`;
+        else cells += '<span class="d28">28</span>';
       }
-      months += `<div class="mon${m === BM ? ' is-bday' : ''}"><h4>${L >= 8 ? 'June' : name}</h4><div class="mgrid">${heads}${cells}</div></div>`;
-    });
+      months += `<div class="mon${m === BM ? ' is-bday' : ''}"><h4>June</h4><div class="mgrid">${heads}${cells}</div></div>`;
+    }
     calModal = document.createElement('div');
     calModal.className = 'calmodal';
     calModal.setAttribute('role', 'dialog'); calModal.setAttribute('aria-modal', 'true'); calModal.setAttribute('aria-label', `Calendar ${y}`);
@@ -543,7 +544,12 @@
     document.body.append(calModal);
     $('.calmodal-x', calModal).onclick = closeCalendar;
     calModal.addEventListener('click', (e) => { if (e.target === calModal) closeCalendar(); });
-    $('.the28', calModal).onclick = () => { closeCalendar(); goTop(); if (L >= 5) toast(L >= 8 ? 'Good choice. It was the only choice.' : 'Good choice.', '📅'); };
+    // any 28 will do: they're all 28 June
+    $('.year-grid', calModal).addEventListener('click', (e) => {
+      if (!e.target.closest('.the28, .d28')) return;
+      closeCalendar(); goTop();
+      if (L >= 5) toast(L >= 8 ? 'Good choice. It was the only choice.' : 'Good choice.', '📅');
+    });
     $('.calmodal-x', calModal).focus();
   }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && calModal) closeCalendar(); });
