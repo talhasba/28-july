@@ -1,6 +1,6 @@
-# 28 July
+# 28 June
 
-A birthday site disguised as a perfectly ordinary "On This Day" almanac page for 28 July. Real facts, a countdown, famous birthdays. The longer you read, scroll and click, the weirder it gets: the calendar starts turning every day into the 28th, the other days of the year leave jealous comments, balloons drift in, the music box goes out of tune, the lights go down, "happy birthday" starts scrolling past in 14 languages, letters fall off the page, the other days form a conga line behind the cursor, words turn into "birthday", then the lights go out completely and everyone hides... and at the end there's a cake to blow out and a message for your friend.
+A birthday site disguised as a perfectly ordinary "On This Day" almanac page for 28 June. Real facts, a countdown, famous birthdays. The longer you read, scroll and click, the weirder it gets: the calendar starts turning every day into the 28th, the other days of the year leave jealous comments, balloons drift in, the music box goes out of tune, the lights go down, "happy birthday" starts scrolling past in 14 languages, letters fall off the page, the other days form a conga line behind the cursor, words turn into "birthday", then the lights go out completely and everyone hides... and at the end there's a cake to blow out and a message for your friend.
 
 Plain HTML, CSS and JavaScript. No build step, no dependencies.
 

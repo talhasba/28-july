@@ -192,7 +192,7 @@ h1 { font-size: clamp(3.4rem, 9vw, 6.2rem); font-weight: 800; letter-spacing: -.
 .calmodal-x { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-size: 1.4rem; line-height: 1; cursor: pointer; }
 .year-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px 22px; }
 .mon h4 { font: 600 1rem var(--display); margin: 0 0 6px; }
-.mon.is-july h4 { color: var(--red); }
+.mon.is-bday h4 { color: var(--red); }
 .mgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; font-size: .72rem; }
 .mgrid .h { font-size: .6rem; font-weight: 700; color: var(--ink-soft); text-transform: uppercase; padding-bottom: 2px; }
 .mgrid .e { height: 21px; border: 1px dashed var(--line); border-radius: 4px; }

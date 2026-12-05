@@ -65,12 +65,13 @@
 
   /* ---------- dates ---------- */
   const today = new Date();
-  const isBirthday = today.getMonth() === 6 && today.getDate() === 28;
+  const BM = 5; // the birthday month, 0-based: 5 = June
+  const isBirthday = today.getMonth() === BM && today.getDate() === 28;
   function next28() {
     const n = new Date();
-    let d = new Date(n.getFullYear(), 6, 28);
-    if (n.getMonth() === 6 && n.getDate() === 28) return d;
-    if (n >= d) d = new Date(n.getFullYear() + 1, 6, 28);
+    let d = new Date(n.getFullYear(), BM, 28);
+    if (n.getMonth() === BM && n.getDate() === 28) return d;
+    if (n >= d) d = new Date(n.getFullYear() + 1, BM, 28);
     return d;
   }
   const T28 = next28();
@@ -153,7 +154,7 @@
   reg(cd.el, (lv) => { const m = cdModeFor(lv); if (m !== cd.mode) { cd.mode = m; cd.k = 0; cd.n = 10; cd.hold = 0; } cdTick(); });
   function cdTick() {
     const ms = Math.max(0, T28 - Date.now());
-    let label = 'Next 28 July in', num = '', sub = LONG28;
+    let label = 'Next 28 June in', num = '', sub = LONG28;
     if (cd.mode <= 1) {
       if (cd.mode === 1) { cd.extra += 1; sub = LONG28 + ' (getting closer faster)'; }
       const real = Math.floor(ms / 1000);
@@ -180,9 +181,9 @@
       num = ['3…', '2…', '2…', '2…', '2 and a half…', '2 and three quarters…'][Math.floor(cd.k / 6) % 6];
       sub = 'Wait for it. Wait for it.';
     } else if (cd.mode === 4) {
-      label = 'It’s 28 July'; num = '00:00:00'; sub = 'It’s today. It’s always today.';
+      label = 'It’s 28 June'; num = '00:00:00'; sub = 'It’s today. It’s always today.';
     } else {
-      label = 'It’s 28 July!'; num = 'Today 🎉'; sub = 'Happy birthday to everyone born today.';
+      label = 'It’s 28 June!'; num = 'Today 🎉'; sub = 'Happy birthday to everyone born today.';
     }
     cd.k++;
     if (cdLabel.textContent !== label) cdLabel.textContent = label;
@@ -194,11 +195,12 @@
   const calCard = $('#calendar');
   reg(calCard, (lv) => {
     const y = T28.getFullYear();
-    const lead = (new Date(y, 6, 1).getDay() + 6) % 7;
+    const lead = (new Date(y, BM, 1).getDay() + 6) % 7;
+    const mdays = new Date(y, BM + 1, 0).getDate();
     const row28 = Math.floor((lead + 27) / 7);
     let html = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((h) => `<span class="h">${lv >= 10 ? '28' : h}</span>`).join('');
     html += '<span></span>'.repeat(lead);
-    for (let d = 1; d <= 31; d++) {
+    for (let d = 1; d <= mdays; d++) {
       const row = Math.floor((lead + d - 1) / 7);
       let cls = 'd', shown = d;
       if (d === 28) cls += ' is28';
@@ -208,15 +210,15 @@
       html += `<span class="${cls}">${shown}</span>`;
     }
     $('.cal-grid', calCard).innerHTML = html;
-    $('.cal-title', calCard).textContent = lv >= 15 ? 'July (everyone’s back)' : lv === 14 ? 'Shh' : lv >= 12 ? 'July (empty)' : lv >= 10 ? '28 July 28 July' : lv >= 8 ? 'July (all of it)' : `July ${y}`;
+    $('.cal-title', calCard).textContent = lv >= 15 ? 'June (everyone’s back)' : lv === 14 ? 'Shh' : lv >= 12 ? 'June (empty)' : lv >= 10 ? '28 June 28 June' : lv >= 8 ? 'June (all of it)' : `June ${y}`;
     $('.cal-cap', calCard).textContent =
       lv >= 15 ? 'Every single day came back. For you.' :
       lv === 14 ? 'The other days are hiding. Don’t say anything.' :
-      lv >= 12 ? 'The other 30 days have left to join the conga line. 28 is holding the fort.' :
+      lv >= 12 ? 'The other 29 days have left to join the conga line. 28 is holding the fort.' :
       lv >= 8 ? 'Please stop checking the calendar. It isn’t going to change back.' :
-      lv >= 6 ? 'Most of the month has decided to be 28 July.' :
-      lv >= 4 ? '27 and 29 July have been temporarily reassigned.' :
-      `28 July ${y} falls on a ${WEEKDAY}.`;
+      lv >= 6 ? 'Most of the month has decided to be 28 June.' :
+      lv >= 4 ? '27 and 29 June have been temporarily reassigned.' :
+      `28 June ${y} falls on a ${WEEKDAY}.`;
   });
 
   /* ---------- tear-off calendar ---------- */
@@ -229,9 +231,9 @@
   function sheetContent(n) {
     if (L >= 3 || n === 0) {
       const w = n === 0 ? WEEKDAY : L >= 8 ? 'still' : L >= 5 ? 'again' : WEEKDAY;
-      return { m: 'July', d: 28, w };
+      return { m: 'June', d: 28, w };
     }
-    const d = new Date(T28.getFullYear(), 6, 28 + n);
+    const d = new Date(T28.getFullYear(), BM, 28 + n);
     return { m: d.toLocaleDateString('en-GB', { month: 'long' }), d: d.getDate(), w: d.toLocaleDateString('en-GB', { weekday: 'long' }) };
   }
   function setSheet(sheet, n) {
@@ -371,9 +373,9 @@
   }
   const MILESTONES = {
     2: ['Mira from Lisbon just left a birthday wish.', '💬'],
-    4: ['Someone born on 28 July is viewing this page.', '👀'],
-    5: ['27 July has left the chat.', '🚪'],
-    6: ['29 July is typing…', '✍️'],
+    4: ['Someone born on 28 June is viewing this page.', '👀'],
+    5: ['27 June has left the chat.', '🚪'],
+    6: ['29 June is typing…', '✍️'],
     7: ['A candle has asked to speak to the manager.', '🕯️'],
     8: ['The other 364 days are on their way.', '📅'],
     9: ['The cake has arrived. It looks nervous.', '🎂'],
@@ -475,11 +477,11 @@
   const goTop = () => scrollTo({ top: 0, behavior: 'smooth' });
   const SOON = 'That page is being updated. Back soon!';
   const GO = {
-    prev: () => (L >= 5 ? 'same' : L >= 3 ? '27 July isn’t taking visitors today.' : SOON),
-    next: () => (L >= 5 ? 'same' : L >= 3 ? '29 July is too nervous to come out.' : SOON),
+    prev: () => (L >= 5 ? 'same' : L >= 3 ? '27 June isn’t taking visitors today.' : SOON),
+    next: () => (L >= 5 ? 'same' : L >= 3 ? '29 June is too nervous to come out.' : SOON),
     calendar: () => 'calendar',
     random: () => (L >= 3 ? 'random' : 'Random day is having a little rest. Try again later.'),
-    month: () => (L >= 10 ? 'There is only 28 July.' : L >= 5 ? 'Every month is July now. It’s simpler.' : 'Month pages are being updated. Back soon!'),
+    month: () => (L >= 10 ? 'There is only 28 June.' : L >= 5 ? 'Every month is June now. It’s simpler.' : 'Month pages are being updated. Back soon!'),
     about: () => (L === 14 ? 'Shh. Nobody’s here. Go back to the top.' : L >= 9 ? 'We’re the other 364 days. We made this for you.' : L >= 6 ? 'Dayfile is an almanac about one day. We’re very focused.' : 'Dayfile is a small independent almanac. Thanks for reading!'),
     home: () => 'top',
   };
@@ -489,8 +491,8 @@
     e.preventDefault();
     const r = (GO[a.dataset.go] || GO.home)();
     if (r === 'top') return goTop();
-    if (r === 'same') { goTop(); toast(L >= 8 ? 'There’s nowhere else to go.' : 'You’re already on 28 July.', '📅'); return; }
-    if (r === 'random') { goTop(); toast('🎲 Rolling… 28 July!', '🎲'); return; }
+    if (r === 'same') { goTop(); toast(L >= 8 ? 'There’s nowhere else to go.' : 'You’re already on 28 June.', '📅'); return; }
+    if (r === 'random') { goTop(); toast('🎲 Rolling… 28 June!', '🎲'); return; }
     if (r === 'calendar') { openCalendar(a); return; }
     toast(r, a.dataset.go === 'about' ? '📖' : '🛠️');
   });
@@ -502,8 +504,8 @@
     if (L >= 15) return 'Every single day is back. They’re all at your party.';
     if (L === 14) return 'Shh. Everyone is hiding in the empty squares.';
     if (L >= 12) return 'The other 364 days have left the calendar. Last seen in a conga line.';
-    if (L >= 10) return 'There is only 28 July. There was only ever 28 July.';
-    if (L >= 8) return 'Every month is July now. It’s simpler that way.';
+    if (L >= 10) return 'There is only 28 June. There was only ever 28 June.';
+    if (L >= 8) return 'Every month is June now. It’s simpler that way.';
     if (L >= 5) return 'The other days were asked to appear. They declined.';
     if (L >= 3) return 'Showing 1 of 365 days. The other 364 are being looked into.';
     return 'Showing days with entries. More days are being added soon.';
@@ -524,10 +526,10 @@
       const days = new Date(y, m + 1, 0).getDate();
       let cells = '<span></span>'.repeat(lead);
       for (let d = 1; d <= days; d++) {
-        if (m === 6 && d === 28) cells += `<button class="the28" type="button" aria-label="28 July ${y}">28</button>`;
+        if (m === BM && d === 28) cells += `<button class="the28" type="button" aria-label="28 June ${y}">28</button>`;
         else cells += `<span class="e${L >= 15 ? ' back' : ''}"${L >= 6 && L < 15 ? ' title="not today"' : ''}>${L >= 15 ? d : ''}</span>`;
       }
-      months += `<div class="mon${m === 6 ? ' is-july' : ''}"><h4>${L >= 8 ? 'July' : name}</h4><div class="mgrid">${heads}${cells}</div></div>`;
+      months += `<div class="mon${m === BM ? ' is-bday' : ''}"><h4>${L >= 8 ? 'June' : name}</h4><div class="mgrid">${heads}${cells}</div></div>`;
     });
     calModal = document.createElement('div');
     calModal.className = 'calmodal';
@@ -549,7 +551,7 @@
   /* ---------- search ---------- */
   const search = $('.search');
   const sInput = $('input', search);
-  const WANT = '28 July';
+  const WANT = '28 June';
   sInput.addEventListener('input', (e) => {
     if (L < 6 || e.inputType === undefined) return;
     if (e.inputType.startsWith('delete')) return;
@@ -559,8 +561,8 @@
     e.preventDefault();
     const q = sInput.value.trim();
     if (!q) return;
-    if (L >= 9) { goTop(); toast('Found it. It was 28 July.', '🔍'); }
-    else if (L >= 3) toast(`No results for “${q.slice(0, 30)}”. Did you mean 28 July?`, '🔍');
+    if (L >= 9) { goTop(); toast('Found it. It was 28 June.', '🔍'); }
+    else if (L >= 3) toast(`No results for “${q.slice(0, 30)}”. Did you mean 28 June?`, '🔍');
     else toast('Date search is being rebuilt. Back soon!', '🛠️');
     sInput.value = '';
   });
@@ -597,7 +599,7 @@
     e.preventDefault();
     const out = $('.form-result', remind);
     out.hidden = false;
-    out.textContent = L >= 8 ? 'No need. It’s already 28 July. (Demo: nothing was sent or stored.)' :
+    out.textContent = L >= 8 ? 'No need. It’s already 28 June. (Demo: nothing was sent or stored.)' :
       L >= 5 ? 'Done. We’ll remind you. Then remind you again. (Demo: nothing was sent or stored.)' :
       'Done! (This is a demo: nothing was sent or stored.)';
     $('input', remind).value = '';
@@ -613,7 +615,7 @@
   }
 
   /* ---------- title, tabs, copying ---------- */
-  const baseTitle = () => (L >= CAKE ? '🎂 Make a wish' : L === 14 ? 'shh' : L >= 9 ? '28 July 28 July 28 July' : L >= 6 ? '28 July — On Every Day | Dayfile' : '28 July — On This Day | Dayfile');
+  const baseTitle = () => (L >= CAKE ? '🎂 Make a wish' : L === 14 ? 'shh' : L >= 9 ? '28 June 28 June 28 June' : L >= 6 ? '28 June — On Every Day | Dayfile' : '28 June — On This Day | Dayfile');
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && L >= 5) document.title = L >= 8 ? 'we can see you’re on another tab' : 'come back, the candles are lit';
     else document.title = baseTitle();
@@ -639,7 +641,7 @@
     ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Happy birthday');
     const paras = (Array.isArray(C.message) ? C.message : [C.message]).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join('');
     ov.innerHTML = `<div class="finale-card">
-      <p class="eyebrow">28 July</p>
+      <p class="eyebrow">28 June</p>
       <h2>${NAME ? `Happy birthday, ${esc(NAME)}.` : 'Happy birthday.'}</h2>
       <div class="msg">${paras}</div>
       ${FROM ? `<p class="sig">— ${esc(FROM)}</p>` : '<div style="height:12px"></div>'}
@@ -787,7 +789,7 @@
       });
     });
   }
-  $$('main p:not(.lead):not(.whisper):not(.viewers):not(.cd-label):not(.cd-num):not(.cd-sub):not(.form-result):not(.pad-hint):not(.cal-cap), main blockquote, .people li div > span, .obs span')
+  $$('main p:not(.keep):not(.lead):not(.whisper):not(.viewers):not(.cd-label):not(.cd-num):not(.cd-sub):not(.form-result):not(.pad-hint):not(.cal-cap), main blockquote, .people li div > span, .obs span')
     .forEach((el) => reg(el, (lv) => { if (lv >= 13 && lv < CAKE) birthdayify(el, lv >= 14 ? 0.3 : 0.2); }));
 
   /* ---------- 14: lights off, hide and seek ---------- */
